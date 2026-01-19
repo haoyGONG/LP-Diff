@@ -2,17 +2,27 @@
 import logging
 from re import split
 import torch.utils.data
-
+from torch.utils.data.distributed import DistributedSampler 
+import torch.distributed as dist
 
 def create_dataloader(dataset, dataset_opt, phase):
     """create dataloader """
     if phase == 'train':
+        if dist.is_available() and dist.is_initialized():
+            sampler = DistributedSampler(dataset, shuffle=dataset_opt['use_shuffle'])
+            shuffle = False
+        else:
+            sampler = None
+            shuffle = dataset_opt['use_shuffle']
+
         return torch.utils.data.DataLoader(
             dataset,
             batch_size=dataset_opt['batch_size'],
-            shuffle=dataset_opt['use_shuffle'],
+            shuffle=shuffle,
             num_workers=dataset_opt['num_workers'],
+            sampler=sampler,
             pin_memory=True)
+            
     elif phase == 'val':
         return torch.utils.data.DataLoader(
             dataset, batch_size=1, shuffle=False, num_workers=0, pin_memory=True)

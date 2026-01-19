@@ -9,7 +9,7 @@ from core.wandb_logger import WandbLogger
 from tensorboardX import SummaryWriter
 import os
 import numpy as np
-
+import torch.distributed as dist
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -36,6 +36,16 @@ if __name__ == "__main__":
     opt = Logger.parse(args)
     # Convert to NoneDict, which return None for missing key.
     opt = Logger.dict_to_nonedict(opt)
+
+    if 'LOCAL_RANK' in os.environ:
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+        dist.init_process_group(backend='nccl')
+        local_rank = int(os.environ["LOCAL_RANK"])
+        opt['distributed'] = True 
+    else:
+        opt['distributed'] = False
+    
+
     print(opt)
     # logging
     torch.backends.cudnn.enabled = True

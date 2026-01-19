@@ -7,7 +7,7 @@ logger = logging.getLogger('base')
 ####################
 # initialize
 ####################
-
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 def weights_init_normal(m, std=0.02):
     classname = m.__class__.__name__
@@ -108,5 +108,8 @@ def define_G(opt):
         init_weights(netG, init_type='orthogonal')
     if opt['gpu_ids'] and opt['distributed']:
         assert torch.cuda.is_available()
-        netG = nn.DataParallel(netG)
+        if opt['distributed']:
+            netG = DDP(netG.cuda(), device_ids=[torch.cuda.current_device()], find_unused_parameters=True)
+        elif opt['gpu_ids'] and not opt['distributed']:
+            netG = nn.DataParallel(netG)
     return netG
