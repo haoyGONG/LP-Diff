@@ -3,6 +3,7 @@ import logging
 import torch
 import torch.nn as nn
 from torch.nn import init
+import torch.distributed as dist
 logger = logging.getLogger('base')
 ####################
 # initialize
@@ -58,7 +59,8 @@ def weights_init_orthogonal(m):
 
 def init_weights(net, init_type='kaiming', scale=1, std=0.02):
     # scale for 'kaiming', std for 'normal'.
-    logger.info('Initialization method [{:s}]'.format(init_type))
+    if dist.get_rank() == 0:
+        logger.info('Initialization method [{:s}]'.format(init_type))
     if init_type == 'normal':
         weights_init_normal_ = functools.partial(weights_init_normal, std=std)
         net.apply(weights_init_normal_)

@@ -45,6 +45,7 @@ def create_dataset(dataset_opt, phase):
     #             )
     dataset = D(dataset_opt, phase)
     logger = logging.getLogger('base')
-    logger.info('Dataset [{:s} - {:s}] is created.'.format(dataset.__class__.__name__,
+    if dist.get_rank() == 0:
+        logger.info('Dataset [{:s} - {:s}] is created.'.format(dataset.__class__.__name__,
                                                            dataset_opt['name']))
     return dataset
