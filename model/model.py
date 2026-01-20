@@ -77,7 +77,7 @@ class DDPM(BaseModel):
         with torch.no_grad():
             if isinstance(self.netG, nn.DataParallel) or isinstance(self.netG, nn.parallel.DistributedDataParallel):
                 self.SR = self.netG.module.super_resolution(
-                    self.netG.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
+                    self.netG.module.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
             else:
                 self.SR = self.netG.super_resolution(
                    self.netG.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
