@@ -8,7 +8,7 @@ import model.networks as networks
 from .base_model import BaseModel
 logger = logging.getLogger('base')
 
-
+import torch.distributed as dist
 class DDPM(BaseModel):
     def __init__(self, opt):
         super(DDPM, self).__init__(opt)
@@ -31,7 +31,8 @@ class DDPM(BaseModel):
                         v.requires_grad = True
                         v.data.zero_()
                         optim_params.append(v)
-                        logger.info(
+                        if dist.get_rank() == 0:
+                            logger.info(
                             'Params [{:s}] initialized to 0 and will optimize.'.format(k))
             else:
                 optim_params = list(self.netG.parameters())
@@ -46,7 +47,8 @@ class DDPM(BaseModel):
                 checkpoint_path = opt['train']['MTA']  
                 checkpoint = torch.load(checkpoint_path)
                 self.netG.MTA.load_state_dict(checkpoint['model_state_dict'])
-                print('Load MTA pretrained model successfully!')
+                if dist.get_rank() == 0:
+                    print('Load MTA pretrained model successfully!')
         else:
             self.load_network()
         # print('after MTA load', self.netG.MTA.encoder.encoder[0].weight[-1])
@@ -73,9 +75,9 @@ class DDPM(BaseModel):
     def test(self, continous=False):
         self.netG.eval()
         with torch.no_grad():
-            if isinstance(self.netG, nn.DataParallel):
+            if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
                 self.SR = self.netG.module.super_resolution(
-                    self.netG.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
+                    self.netG.module.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
             else:
                 self.SR = self.netG.super_resolution(
                    self.netG.MTA(self.data['LR1'], self.data['LR2'], self.data['LR3']), continous)
@@ -97,14 +99,14 @@ class DDPM(BaseModel):
     def sample(self, batch_size=1, continous=False):
         self.netG.eval()
         with torch.no_grad():
-            if isinstance(self.netG, nn.DataParallel):
+            if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
                 self.SR = self.netG.module.sample(batch_size, continous)
             else:
                 self.SR = self.netG.sample(batch_size, continous)
         self.netG.train()
 
     def set_loss(self):
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             self.netG.module.set_loss(self.device)
         else:
             self.netG.set_loss(self.device)
@@ -112,7 +114,7 @@ class DDPM(BaseModel):
     def set_new_noise_schedule(self, schedule_opt, schedule_phase='train'):
         if self.schedule_phase is None or self.schedule_phase != schedule_phase:
             self.schedule_phase = schedule_phase
-            if isinstance(self.netG, nn.DataParallel):
+            if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
                 self.netG.module.set_new_noise_schedule(
                     schedule_opt, self.device)
             else:
@@ -141,15 +143,17 @@ class DDPM(BaseModel):
 
     def print_network(self):
         s, n = self.get_network_description(self.netG)
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             net_struc_str = '{} - {}'.format(self.netG.__class__.__name__,
                                              self.netG.module.__class__.__name__)
         else:
             net_struc_str = '{}'.format(self.netG.__class__.__name__)
 
-        logger.info(
+        if dist.get_rank() == 0:
+            logger.info(
             'Network G structure: {}, with parameters: {:,d}'.format(net_struc_str, n))
-        logger.info(s)
+        if dist.get_rank() == 0:
+            logger.info(s)
 
     def save_network(self, epoch, iter_step):
         gen_path = os.path.join(
@@ -158,18 +162,21 @@ class DDPM(BaseModel):
             self.opt['path']['checkpoint'], 'I{}_E{}_opt.pth'.format(iter_step, epoch))
         # gen
         network = self.netG
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             network = network.module
         state_dict = network.state_dict()
         for key, param in state_dict.items():
             state_dict[key] = param.cpu()
-        torch.save(state_dict, gen_path)
+        if dist.get_rank() == 0:
+            torch.save(state_dict, gen_path)
         # opt
         opt_state = {'epoch': epoch, 'iter': iter_step,'scheduler': None, 'optimizer': None}
         opt_state['optimizer'] = self.optG.state_dict()
-        torch.save(opt_state, opt_path)
+        if dist.get_rank() == 0:
+            torch.save(opt_state, opt_path)
 
-        logger.info(
+        if dist.get_rank() == 0:
+            logger.info(
             'Saved model in [{:s}] ...'.format(gen_path))
     
     def save_best_loss(self, epoch, iter_step):
@@ -179,18 +186,21 @@ class DDPM(BaseModel):
             self.opt['path']['checkpoint'], 'I{}_E{}_opt_best_loss.pth'.format(iter_step, epoch))
         # gen
         network = self.netG
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             network = network.module
         state_dict = network.state_dict()
         for key, param in state_dict.items():
             state_dict[key] = param.cpu()
-        torch.save(state_dict, gen_path)
+        if dist.get_rank() == 0:
+            torch.save(state_dict, gen_path)
         # opt
         opt_state = {'epoch': epoch, 'iter': iter_step,'scheduler': None, 'optimizer': None}
         opt_state['optimizer'] = self.optG.state_dict()
-        torch.save(opt_state, opt_path)
+        if dist.get_rank() == 0:
+            torch.save(opt_state, opt_path)
 
-        logger.info(
+        if dist.get_rank() == 0:
+            logger.info(
             'Saved model in [{:s}] ...'.format(gen_path))
     
     def save_best_psnr(self, epoch, iter_step):
@@ -200,18 +210,21 @@ class DDPM(BaseModel):
             self.opt['path']['checkpoint'], 'I{}_E{}_opt_best_psnr.pth'.format(iter_step, epoch))
         # gen
         network = self.netG
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             network = network.module
         state_dict = network.state_dict()
         for key, param in state_dict.items():
             state_dict[key] = param.cpu()
-        torch.save(state_dict, gen_path)
+        if dist.get_rank() == 0:
+            torch.save(state_dict, gen_path)
         # opt
         opt_state = {'epoch': epoch, 'iter': iter_step,'scheduler': None, 'optimizer': None}
         opt_state['optimizer'] = self.optG.state_dict()
-        torch.save(opt_state, opt_path)
+        if dist.get_rank() == 0:
+            torch.save(opt_state, opt_path)
 
-        logger.info(
+        if dist.get_rank() == 0:
+            logger.info(
             'Saved model in [{:s}] ...'.format(gen_path))
         
     def save_best_both(self, epoch, iter_step):
@@ -221,30 +234,34 @@ class DDPM(BaseModel):
             self.opt['path']['checkpoint'], 'I{}_E{}_opt_best.pth'.format(iter_step, epoch))
         # gen
         network = self.netG
-        if isinstance(self.netG, nn.DataParallel):
+        if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             network = network.module
         state_dict = network.state_dict()
         for key, param in state_dict.items():
             state_dict[key] = param.cpu()
-        torch.save(state_dict, gen_path)
+        if dist.get_rank() == 0:
+            torch.save(state_dict, gen_path)
         # opt
         opt_state = {'epoch': epoch, 'iter': iter_step,'scheduler': None, 'optimizer': None}
         opt_state['optimizer'] = self.optG.state_dict()
-        torch.save(opt_state, opt_path)
+        if dist.get_rank() == 0:
+            torch.save(opt_state, opt_path)
 
-        logger.info(
+        if dist.get_rank() == 0:
+            logger.info(
             'Saved model in [{:s}] ...'.format(gen_path))
 
     def load_network(self):
         load_path = self.opt['path']['resume_state']
         if load_path is not None:
-            logger.info(
+            if dist.get_rank() == 0:
+                logger.info(
                 'Loading pretrained model for G [{:s}] ...'.format(load_path))
             gen_path = '{}_gen.pth'.format(load_path)
             opt_path = '{}_opt.pth'.format(load_path)
             # gen
             network = self.netG
-            if isinstance(self.netG, nn.DataParallel):
+            if isinstance(self.netG, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
                 network = network.module
             network.load_state_dict(torch.load(
                 gen_path), strict=(not self.opt['model']['finetune_norm']))

@@ -8,6 +8,7 @@ from torchvision import transforms
 import numpy as np
 from PIL import Image
 import re
+import torch.distributed as dist
 
 class LRHRDataset(Dataset):
     def __init__(self, opt, phase):
@@ -37,7 +38,8 @@ class LRHRDataset(Dataset):
         self.transform_fn = aug.get_transforms(size=(height, width))
 
         self.normalize_fn = aug.get_normalize()
-        logger.info(f'Dataset has been created with {len(self.lr)} samples')
+        if dist.get_rank() == 0:
+            logger.info(f'Dataset has been created with {len(self.lr)} samples')
         
     def extract_number(self, file_path):
         match = re.search(r'img_(\d+).jpg', os.path.basename(file_path))

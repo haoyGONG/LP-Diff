@@ -9,7 +9,7 @@ from core.wandb_logger import WandbLogger
 from tensorboardX import SummaryWriter
 import os
 import numpy as np
-
+import torch.distributed as dist
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -36,6 +36,16 @@ if __name__ == "__main__":
     opt = Logger.parse(args)
     # Convert to NoneDict, which return None for missing key.
     opt = Logger.dict_to_nonedict(opt)
+
+    if 'LOCAL_RANK' in os.environ:
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+        dist.init_process_group(backend='nccl')
+        local_rank = int(os.environ["LOCAL_RANK"])
+        opt['distributed'] = True 
+    else:
+        opt['distributed'] = False
+    
+
     print(opt)
     # logging
     torch.backends.cudnn.enabled = True
@@ -69,11 +79,13 @@ if __name__ == "__main__":
             val_set = Data.create_dataset(dataset_opt, phase)
             val_loader = Data.create_dataloader(
                 val_set, dataset_opt, phase)
-    logger.info('Initial Dataset Finished')
+    if dist.get_rank() == 0:        
+        logger.info('Initial Dataset Finished')
 
     # model
     diffusion = Model.create_model(opt)
-    logger.info('Initial Model Finished')
+    if dist.get_rank() == 0:
+        logger.info('Initial Model Finished')
 
     # Train
     current_step = diffusion.begin_step
@@ -81,8 +93,9 @@ if __name__ == "__main__":
     n_iter = opt['train']['n_iter']
 
     if opt['path']['resume_state']:
-        logger.info('Resuming training from epoch: {}, iter: {}.'.format(
-            current_epoch, current_step))
+        if dist.get_rank() == 0:
+            logger.info('Resuming training from epoch: {}, iter: {}.'.format(
+                current_epoch, current_step))
 
     diffusion.set_new_noise_schedule(
         opt['model']['beta_schedule'][opt['phase']], schedule_phase=opt['phase'])
@@ -103,7 +116,8 @@ if __name__ == "__main__":
                     for k, v in logs.items():
                         message += '{:s}: {:.4e} '.format(k, v)
                         tb_logger.add_scalar(k, v, current_step)
-                    logger.info(message)
+                    if dist.get_rank() == 0:
+                        logger.info(message)
 
                     if wandb_logger:
                         wandb_logger.log_metrics(logs)
@@ -173,10 +187,12 @@ if __name__ == "__main__":
                     diffusion.set_new_noise_schedule(
                         opt['model']['beta_schedule']['train'], schedule_phase='train')
                     # log
-                    logger.info('# Validation # PSNR: {:.4e}'.format(avg_psnr))
+                    if dist.get_rank() == 0:
+                        logger.info('# Validation # PSNR: {:.4e}'.format(avg_psnr))
                     logger_val = logging.getLogger('val')  # validation logger
-                    logger_val.info('<epoch:{:3d}, iter:{:8,d}> psnr: {:.4e} loss: {:.4e}'.format(
-                        current_epoch, current_step, avg_psnr, avg_val_loss))
+                    if dist.get_rank() == 0:
+                        logger_val.info('<epoch:{:3d}, iter:{:8,d}> psnr: {:.4e} loss: {:.4e}'.format(
+                            current_epoch, current_step, avg_psnr, avg_val_loss))
                     # tensorboard logger
                     tb_logger.add_scalar('psnr', avg_psnr, current_step)
 
@@ -188,8 +204,9 @@ if __name__ == "__main__":
                         val_step += 1
 
                 if current_step % opt['train']['save_checkpoint_freq'] == 0:
-                    logger.info('Saving models and training states.')
-                    diffusion.save_network(current_epoch, current_step)
+                    if dist.get_rank() == 0:
+                        logger.info('Saving models and training states.')
+                        diffusion.save_network(current_epoch, current_step)
 
                     if wandb_logger and opt['log_wandb_ckpt']:
                         wandb_logger.log_checkpoint(current_epoch, current_step)

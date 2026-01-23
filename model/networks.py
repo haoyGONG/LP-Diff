@@ -3,11 +3,12 @@ import logging
 import torch
 import torch.nn as nn
 from torch.nn import init
+import torch.distributed as dist
 logger = logging.getLogger('base')
 ####################
 # initialize
 ####################
-
+from torch.nn.parallel import DistributedDataParallel as DDP
 
 def weights_init_normal(m, std=0.02):
     classname = m.__class__.__name__
@@ -58,7 +59,8 @@ def weights_init_orthogonal(m):
 
 def init_weights(net, init_type='kaiming', scale=1, std=0.02):
     # scale for 'kaiming', std for 'normal'.
-    logger.info('Initialization method [{:s}]'.format(init_type))
+    if dist.get_rank() == 0:
+        logger.info('Initialization method [{:s}]'.format(init_type))
     if init_type == 'normal':
         weights_init_normal_ = functools.partial(weights_init_normal, std=std)
         net.apply(weights_init_normal_)
@@ -108,5 +110,8 @@ def define_G(opt):
         init_weights(netG, init_type='orthogonal')
     if opt['gpu_ids'] and opt['distributed']:
         assert torch.cuda.is_available()
-        netG = nn.DataParallel(netG)
+        if opt['distributed']:
+            netG = DDP(netG.cuda(), device_ids=[torch.cuda.current_device()], find_unused_parameters=True)
+        elif opt['gpu_ids'] and not opt['distributed']:
+            netG = nn.DataParallel(netG)
     return netG

@@ -44,7 +44,7 @@ class BaseModel():
 
     def get_network_description(self, network):
         '''Get the string and total parameters of the network'''
-        if isinstance(network, nn.DataParallel):
+        if isinstance(network, (nn.DataParallel, nn.parallel.DistributedDataParallel)):
             network = network.module
         s = str(network)
         n = sum(map(lambda x: x.numel(), network.parameters()))
